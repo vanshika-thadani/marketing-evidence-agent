@@ -38,8 +38,8 @@ layout (acme: a real cause, globex: cannot be determined, initech: a conversion-
 ```bash
 python -m pytest -q
 ```
-Covers: cross-client refusal in tools, sessions and generated code (including a sandbox escape attempt the
-argument guard cannot see); contributions summing to the total; verifier catching a wrong figure and the agent
+Covers: cross-client refusal in tools, sessions and generated SQL (file, ATTACH, PRAGMA and VACUUM attempts;
+invented numbers routed through a query); contributions summing to the total; verifier catching a wrong figure and the agent
 correcting it; follow-ups reusing evidence; mid-task redirects. A scripted LLM stands in for the model.
 
 ## Deliverables
@@ -59,8 +59,18 @@ correcting it; follow-ups reusing evidence; mid-task redirects. A scripted LLM s
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | –, –, `claude-sonnet-5-5` | OpenAI-compatible endpoint |
 | `LLM_RPM` / `LLM_BUDGET_USD` | 9 / 18 | client-side rate limit and hard spend stop |
 | `AGENT_MAX_STEPS` / `AGENT_MAX_REVISIONS` | 10 / 2 | LLM calls per turn / verifier-driven rewrites |
-| `SANDBOX_MODE` | `auto` | `auto` (Linux namespaces when available), `namespace`, `subprocess`, `docker` |
 | `WEB_SEARCH_PROVIDER` | `duckduckgo` | `duckduckgo`, `tavily` (+`TAVILY_API_KEY`), `none` |
 | `SESSIONS_DIR`, `REPORTS_DIR`, `STATE_DIR`, `PORT` | `./sessions`, `./reports`, `./.state`, 8080 | |
 
-`GET /health` shows the active sandbox isolation level and spend so far.
+`GET /health` shows the model and spend so far.
+
+### Custom calculations (no sandbox needed)
+
+For questions the pre-built tools don't cover, the agent writes one read-only SQLite `SELECT` (`run_sql_query`).
+Each query runs on a fresh in-memory database built only from this session's client, so other clients' data is
+never loaded; reading files, `ATTACH`, `PRAGMA`, `VACUUM`, writes and extensions are refused, and queries are
+time- and size-limited. This works the same on Linux, macOS and Windows, with no Docker.
+
+The query also runs on a scrambled copy of the data. Any result column that is identical on both copies (for example
+a typed number such as `SELECT 1999.98/2`) does not come from the data: it is shown but listed in
+`not_evidence_columns`, and the verifier will not accept it as support for a figure.

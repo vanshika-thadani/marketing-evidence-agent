@@ -1,5 +1,5 @@
 """Deterministic calculations. Every number the agent reports comes from here
-(or from the sandbox). The LLM never does arithmetic.
+(or from a read-only SQL query). The LLM never does arithmetic.
 
 Decomposition methods (both are exact identities, so contributions always add
 up to the total change; the only remainder is display rounding, reported):

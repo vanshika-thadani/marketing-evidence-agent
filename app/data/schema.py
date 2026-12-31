@@ -3,8 +3,8 @@
 The brief says evaluation data shares the layout and schema of fixtures.zip.
 To be robust to small naming differences (e.g. `campaign` vs `campaign_name`,
 `change_date_time` vs `timestamp`) each canonical field accepts a list of
-aliases. Unknown fields are kept unchanged, so they stay available to the
-sandbox. Run `python scripts/check_schema.py` to see how a data directory maps.
+aliases. Unknown fields are kept unchanged, so they stay available to
+run_sql_query. Run `python scripts/check_schema.py` to see how a data directory maps.
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ ALIASES: dict[str, dict[str, list[str]]] = {
     },
     "ads_change_history": {
         "change_event_id": ["change_event_id", "event_id", "changeEventId", "id", "row_id"],
-        "timestamp": ["timestamp_utc","change_date_time", "timestamp", "change_timestamp", "changed_at",
+        "timestamp": ["timestamp_utc", "change_date_time", "timestamp", "change_timestamp", "changed_at",
                       "date_time", "datetime", "change_time", "event_time"],
         "customer_id": ["customer_id", "customerId", "account_id"],
         "resource_type": ["change_resource_type", "resource_type", "resource", "entity_type"],
@@ -59,7 +59,7 @@ ALIASES: dict[str, dict[str, list[str]]] = {
         "user_email": ["user_email", "user", "changed_by", "actor"],
         "client_type": ["client_type", "source", "tool"],
         "campaign_id": ["campaign_id", "campaignId", "campaign.id"],
-        "campaign_name": ["campaign_name", "campaign", "campaignName","resource_name"],
+        "campaign_name": ["campaign_name", "campaign", "campaignName", "resource_name"],
         "ad_group_id": ["ad_group_id", "adgroup_id"],
         "ad_group_name": ["ad_group_name", "ad_group"],
         "keyword_id": ["keyword_id", "criterion_id"],

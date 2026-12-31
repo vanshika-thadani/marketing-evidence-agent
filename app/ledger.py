@@ -40,6 +40,12 @@ class Evidence:
 
     def numbers(self) -> list[float]:
         out: list[float] = []
+        if self.tool == "run_sql_query" and isinstance(self.result, dict):
+            skip = set(self.result.get("not_evidence_columns") or [])
+            for row in self.result.get("rows") or []:
+                _collect_numbers({k: v for k, v in row.items()
+                                  if k not in skip and not isinstance(v, str)}, out)  # text is not evidence
+            return out
         _collect_numbers(self.result, out)
         return out
 

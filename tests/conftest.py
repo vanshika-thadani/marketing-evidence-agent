@@ -23,7 +23,7 @@ if not (FIX / "acme" / "meta.json").exists():
 @pytest.fixture
 def settings(tmp_path):
     return Settings(fixtures_dir=FIX, sessions_dir=tmp_path / "sessions", reports_dir=tmp_path / "reports",
-                    state_dir=tmp_path / "state", web_search_provider="none", sandbox_mode="auto")
+                    state_dir=tmp_path / "state", web_search_provider="none")
 
 
 @pytest.fixture

@@ -101,9 +101,12 @@ def source_line(ev: Evidence, session_id: str) -> str:
         resj = (ev.result or {}).get("rows")
         line += "\n\n  ```sql\n" + "\n".join("  " + l for l in ev.code.strip().splitlines()) + "\n  ```"
         if resj is not None:
-            line += f"\n  - emitted result: `{json.dumps(resj, default=str)[:600]}`"
+            line += f"\n  - result rows: `{json.dumps(resj, default=str)[:600]}`"
         if out.strip():
             line += f"\n  - stdout: `{out.strip()[:300]}`"
+        ne = (ev.result or {}).get("not_evidence_columns")
+        if ne:
+            line += f"\n  - not counted as evidence (do not depend on the data): {', '.join(ne)}"
     line += f"\n  - full record: `sessions/{session_id}/evidence/{ev.id}.json`"
     return line
 

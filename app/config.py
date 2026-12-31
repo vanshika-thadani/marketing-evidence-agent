@@ -56,10 +56,6 @@ class Settings:
     agent_max_steps: int = 10        # LLM calls per user turn
     agent_max_revisions: int = 2     # verifier-driven rewrites per answer
 
-    sandbox_mode: str = "auto"  # auto | namespace | subprocess | docker
-    sandbox_timeout_s: int = 20
-    sandbox_docker_image: str = "python:3.12-slim"
-
     web_search_provider: str = "duckduckgo"  # duckduckgo | tavily | none
     tavily_api_key: str = ""
 
@@ -85,9 +81,6 @@ def load_settings() -> Settings:
         price_out_per_m=_f("LLM_PRICE_OUT_PER_M", 15.0),
         agent_max_steps=_i("AGENT_MAX_STEPS", 10),
         agent_max_revisions=_i("AGENT_MAX_REVISIONS", 2),
-        sandbox_mode=os.getenv("SANDBOX_MODE", "auto"),
-        sandbox_timeout_s=_i("SANDBOX_TIMEOUT_S", 20),
-        sandbox_docker_image=os.getenv("SANDBOX_DOCKER_IMAGE", "python:3.12-slim"),
         web_search_provider=os.getenv("WEB_SEARCH_PROVIDER", "duckduckgo"),
         tavily_api_key=os.getenv("TAVILY_API_KEY", ""),
         host=os.getenv("HOST", "0.0.0.0"),

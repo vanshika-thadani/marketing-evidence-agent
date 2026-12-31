@@ -154,7 +154,7 @@ def dispatch(name: str, args: dict, *, scope: ClientScope, store: DataStore, led
         payload = strip_private(result)
         return {"ok": True, "refused": False, "result": result,
                 "content": json.dumps(payload, default=str, separators=(",", ":"))}
-    except PermissionDenied as e:  # raised inside a tool (e.g. sandbox)
+    except PermissionDenied as e:  # raised inside a tool (e.g. web search guard)
         audit.write(session_id=session_id, client_id=scope.client_id, tool=name, args=args,
                     decision="refused", reason=str(e))
         return {"ok": False, "refused": True,

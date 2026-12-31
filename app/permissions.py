@@ -8,8 +8,8 @@ Three layers (all in code, none in the prompt):
     refused.
  3. Every string argument (including generated code and search queries) is
     scanned for identifiers of *other* known clients; a hit refuses the call.
-The sandbox adds a fourth, physical layer: it only ever receives a copy of the
-session client's data (see tools/sandbox.py).
+Custom SQL adds a fourth, structural layer: each query runs on an in-memory database
+built only from the session client's data (see tools/sql_tool.py).
 """
 from __future__ import annotations
 

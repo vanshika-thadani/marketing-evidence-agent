@@ -137,16 +137,3 @@ class ScopedStore:
 
     def identifiers(self) -> dict[str, set[str]]:
         return self._store.identifiers(self.client_id)
-
-    def export_for_sandbox(self, dest: Path) -> list[str]:
-        """Write this client's normalised data (and nothing else) to dest."""
-        dest.mkdir(parents=True, exist_ok=True)
-        names = []
-        (dest / "meta.json").write_text(json.dumps(self.meta(), default=str))
-        names.append("meta")
-        for ds in DATASET_FILES:
-            if ds == "meta":
-                continue
-            (dest / f"{ds}.json").write_text(json.dumps(self.rows(ds), default=str))
-            names.append(ds)
-        return names

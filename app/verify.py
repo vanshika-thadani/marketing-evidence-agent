@@ -2,7 +2,7 @@
 
 Runs before any answer or report reaches the user. For every number in the
 answer text it checks that the same value (allowing only the rounding the
-answer displays) appears in tool or sandbox output:
+answer displays) appears in tool or SQL output:
 
 * findings: the figure must be in the evidence the finding cites;
 * summary / client message / gaps / next steps: in any client-data evidence;

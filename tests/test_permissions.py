@@ -60,9 +60,45 @@ def test_unsafe_queries_are_rejected(call, sql):
     assert not _sql(call, sql)["ok"]
 
 
-def test_typed_number_is_not_returned_as_evidence(call):
-    r = _sql(call, "SELECT 999.99 AS cpa FROM ads_campaign_daily LIMIT 1")
-    assert json.loads(r["content"])["rows"] == [{"cpa": None}]
+@pytest.mark.parametrize("sql", [
+    "VACUUM INTO '/tmp/stolen.db'",
+    "SELECT * FROM pragma_database_list",
+    "ATTACH DATABASE 'fixtures/glo' || 'bex.db' AS g",
+    "SELECT random() FROM ads_campaign_daily",
+    "SELECT julianday('now') FROM ads_campaign_daily",
+    "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT max(x) FROM c",
+    "SELECT count(*) FROM ads_keyword_daily a, ads_keyword_daily b, ads_keyword_daily c",
+])
+def test_more_unsafe_queries_are_rejected(call, sql):
+    assert not _sql(call, sql)["ok"]
+
+
+def _verifies(call, value, eid):
+    from app.verify import Verifier
+    return Verifier(call.ledger).verify_answer({"summary": "x", "findings": [
+        {"kind": "observation", "claim": f"the figure is {value}", "evidence_ids": [eid]}]}).ok
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT 999.99 AS cpa FROM ads_campaign_daily LIMIT 1",
+    "SELECT 1999.98/2 AS cpa FROM ads_campaign_daily LIMIT 1",
+    "SELECT 999.99 + sum(cost)*0 AS cpa FROM ads_campaign_daily",
+])
+def test_invented_number_cannot_become_evidence(call, sql):
+    out = json.loads(_sql(call, sql)["content"])
+    assert out["rows"][0]["cpa"] == 999.99            # shown unchanged ...
+    assert out["not_evidence_columns"] == ["cpa"]     # ... but flagged
+    assert not _verifies(call, "999.99", out["evidence_id"])
+
+
+def test_real_values_are_never_altered_even_if_they_equal_a_typed_number(call):
+    sql = ("SELECT round(100.0*sum(cost)/(SELECT sum(cost) FROM ads_campaign_daily WHERE date >= '2026-11-30'), 2) "
+           "AS share_pct, round(100.0*sum(CASE WHEN campaign_type='SEARCH' THEN cost END)/sum(cost), 2) AS search_pct "
+           "FROM ads_campaign_daily WHERE date >= '2026-11-30'")
+    out = json.loads(_sql(call, sql)["content"])
+    assert out["rows"][0]["share_pct"] == 100.0       # the old check replaced this with None
+    assert "search_pct" not in out["not_evidence_columns"]
+    assert _verifies(call, out["rows"][0]["search_pct"], out["evidence_id"])
 
 
 def test_session_cannot_be_reused_for_another_client(settings):
