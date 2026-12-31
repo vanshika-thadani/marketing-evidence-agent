@@ -98,7 +98,7 @@ def run_sql(data, sql: str, timeout: float = 5.0) -> dict:
         other = {round(float(r[i]), 9) for r in rows2 if _is_num(r[i])}
         if real <= other:          # same values whatever the data is: not derived from the data
             not_evidence.append(c)
-    out = [dict(zip(cols, r)) for r in rows[:MAX_ROWS]]
+    out = [{c: (round(v, 6) if isinstance(v, float) else v) for c, v in zip(cols, r)} for r in rows[:MAX_ROWS]]
     res = {"rows": out, "truncated": len(rows) > MAX_ROWS, "tables_read": sorted(tables_read),
            "not_evidence_columns": not_evidence}
     if not_evidence:

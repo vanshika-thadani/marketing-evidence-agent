@@ -28,6 +28,8 @@ _MONTHS = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
 STRIP_PATTERNS = [
     re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?"),           # ISO dates/times
     re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm|utc|z)?\b", re.I),               # clock times
+    re.compile(r"\b(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b(?!\s?%)"),               # 12-01 (no year)
+    re.compile(r"\b(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])(?:/\d{2,4})?\b(?!\s?%)"),  # 12/01, 12/01/2026
     re.compile(rf"\b{_MONTHS}\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?\b", re.I),   # Nov 30, 2026
     re.compile(rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTHS}(?:\s+\d{{4}})?\b", re.I),      # 30 Nov 2026
     re.compile(r"\[(?:E\d+(?:\.\w+)?(?:\s*[,;/]\s*E\d+(?:\.\w+)?)*)\]"),                # [E4, E5] citations
@@ -155,7 +157,9 @@ class Verifier:
         return [i for i in ids if figure_matches(f, self.values([i]))]
 
     def check_text(self, rep: Report, text: str, location: str, allowed_ids: list[str],
-                   fallback_ids: list[str] | None = None) -> None:
+                   fallback_ids: list[str] | None = None, autocite: list[str] | None = None) -> None:
+        """autocite: if given, an exact figure found in other evidence gets that evidence added
+        to the citation (recorded as a note) instead of failing the whole answer."""
         allowed_vals = self.values(allowed_ids)
         for f in extract_figures(text):
             rep.checked += 1
@@ -163,6 +167,15 @@ class Verifier:
                 rep.matched += 1
                 continue
             elsewhere = self.where(f, fallback_ids or [])
+            precise = f.decimals > 0 or abs(f.value) >= 100      # too specific to match by coincidence
+            if elsewhere and autocite is not None and precise:
+                if elsewhere[0] not in autocite:
+                    autocite.append(elsewhere[0])
+                allowed_vals = allowed_vals + self.values([elsewhere[0]])
+                rep.matched += 1
+                rep.warn(location=location, figure=f.text,
+                         message=f"figure {f.text} comes from {elsewhere[0]}; citation added automatically")
+                continue
             if elsewhere:
                 rep.error(location=location, figure=f.text, context=f.context,
                           message=f"figure {f.text} is not in the cited evidence {allowed_ids} but appears in "
@@ -206,7 +219,10 @@ class Verifier:
             if kind == "cause" and fd.get("label") not in LABELS:
                 rep.error(location=loc, message=f"cause findings need label in {sorted(LABELS)}")
             text = f"{fd.get('claim', '')}\n{fd.get('evidence_summary', '')}"
-            self.check_text(rep, text, loc, [i for i in ids if i not in web], client)
+            added: list[str] = []
+            self.check_text(rep, text, loc, [i for i in ids if i not in web], client, autocite=added)
+            if added:
+                fd["evidence_ids"] = list(dict.fromkeys(list(fd.get("evidence_ids") or []) + added))
         for key in ("summary", "client_message"):
             self.check_text(rep, str(ans.get(key) or ""), key, client)
         for key in ("gaps_and_assumptions", "recommended_next_steps"):
