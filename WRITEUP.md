@@ -1,53 +1,51 @@
 # Write-up
 
-**Architecture.** FastAPI server (`POST /chat`, streaming) → durable `Session` (one client, persisted to disk
-with messages and an evidence ledger) → a plain tool-calling loop over the OpenAI-compatible LiteLLM endpoint.
-I chose no agent framework: the parts graded here (permission checks, a verifier between the model and the user,
-rate/budget control, streaming, redirects) all sit on the boundary between the model and the tools, and a ~200-line
-loop keeps that boundary explicit and testable. Data access is one class (`DataStore`/`ScopedStore`) that could be
-swapped for the Ads and GA4 APIs. Every tool result becomes an evidence record (E1, E2…) holding the tool, query
-parameters, source row IDs / change-event IDs, and for code runs the code itself.
+**Architecture.** FastAPI (`POST /chat`, streaming) → a durable session tied to one client (messages and an
+evidence ledger saved to disk) → a plain tool-calling loop over the LiteLLM endpoint. I used no agent framework: what
+is graded here (permission checks, a verifier between model and user, rate and budget control, redirects) sits on
+the boundary between the model and the tools, and a small loop keeps that boundary explicit and testable. All data
+access goes through one class (`DataStore`), so the fixtures can be swapped for the real APIs. Every tool result is
+saved as evidence (E1, E2…) with its tool, parameters, source row or change-event IDs, and any SQL.
 
-**Tools and why.** Raw-data tools mirror the brief: `ads_campaign_metrics`, `ads_keyword_metrics`,
-`ads_change_history`, `ga4_source_medium`, `ga4_landing_page`. Analysis tools do the arithmetic the model must not:
-`decompose_change` (exact segment contributions with rate/mix split, plus an LMDI driver split, e.g. CPC vs
-conversion rate; both sum exactly, display rounding reported), `crosscheck_ads_vs_ga4` (Ads conversions vs GA4
-google/cpc, non-paid separate, agree/disagree rule), `event_impact` (before/after for the campaign a change touched
-vs a control group, confounders and tracking edits listed), and `investigate_metric_change`, which runs the standard
-battery in one call so a full investigation fits in 3–5 LLM calls under the 10/min limit and 20 USD budget.
-`run_sql_query` (read-only SQL over an in-memory copy of this client's data only) covers unanticipated questions. `web_search`, `draft_client_report`, `get_evidence` (follow-ups
-reuse evidence instead of re-querying) and `submit_answer` complete the set.
+**Tools and why.** Data tools mirror the brief: `ads_campaign_metrics`, `ads_keyword_metrics`, `ads_change_history`,
+`ga4_source_medium`, `ga4_landing_page`. Analysis tools do the arithmetic the model must not: `decompose_change`
+(contributions by campaign/device/keyword plus a CPC vs conversion-rate split, both summing exactly to the total),
+`event_impact` (before/after for the campaign a change touched vs a control group), `crosscheck_ads_vs_ga4` (paid and
+non-paid separated; caps how much of a drop a tracking edit can explain), and `investigate_metric_change`, which runs
+the standard checks in one call so an investigation fits the 10 calls/min limit. `run_sql_query` handles questions I
+did not anticipate. `get_evidence`, `draft_client_report`, `web_search` and `submit_answer` complete the set.
 
-**Stopping invented figures.** (1) All figures come from tools or read-only SQL queries; the prompt forbids arithmetic.
-(2) A figure computed in SQL counts only if it depends on the data (see the scrambled-copy check below). (3) Answers are structured (`submit_answer`): findings must cite evidence IDs. (4) A deterministic verifier extracts
-every number from the prose and checks it against the evidence the finding cites (rounding only to the displayed
-precision); errors go back to the model (up to 2 rewrites), anything still unmatched is visibly marked ⚠️unverified.
-(5) Contribution tables and source lists are rendered by code straight from the ledger, never retyped by the model.
-The test `test_agent_loop_verifier_catches_then_corrects` shows a wrong CPA being caught and corrected.
+**Stopping invented figures.** The model never does arithmetic: every number comes from a tool or a SQL query. A
+deterministic verifier checks every number in the answer against the evidence its finding cites and sends mismatches
+back (up to two rewrites); anything still unmatched is marked ⚠️. Tables and source lists are built by code from the
+evidence, not typed by the model. A SQL column counts as evidence only if it changes when the query is re-run on a
+scrambled copy of the data, so a typed number cannot pass as a result. `test_agent_loop_verifier_catches_then_corrects`
+shows a wrong figure being caught and corrected.
 
 **Restrictions and where they are enforced**
 
 | Restriction | Enforced in |
 |---|---|
-| Session reads only its own client (data view built from session client ID, never from model output) | code (`tools/base.dispatch`, `ScopedStore`) |
-| Identifier args (client/customer/property ID) must be the session's; other clients' IDs anywhere in args refused | code (`permissions.check_tool_args`), tested |
-| Session ID cannot be reused for another client (403) | code (`SessionManager`), tested |
-| Generated queries see only this client's data and cannot open files | code: each query gets a fresh in-memory SQLite database built from the session's client only; an authorizer allows only SELECT/read (no ATTACH, PRAGMA, VACUUM, writes, extensions, `random()` or `'now'`); time and size limits. No OS sandbox, so it behaves the same on every platform. Tested with file, ATTACH, PRAGMA and VACUUM attacks |
-| A typed or invented number cannot become evidence through a query | code: the query is re-run on a scrambled copy of the data; columns that do not change are flagged `not_evidence_columns` and ignored by the verifier; real values are never altered |
-| Figures must match tool output; findings must cite evidence; labels from a fixed set | code (`verify.py`), tested |
-| Web results kept apart from client data; queries may not contain client name, IDs or figures | code (verifier, `web._guard`) |
-| Report files only written to `reports/<session client>/` | code (path built from session) |
-| LLM ≤9 calls/min, bounded back-off, hard budget stop, ≤10 steps per turn | code (`llm.py`, agent loop) |
-| Label meanings, no unevidenced seasonality, separate paid/organic, reuse context, follow redirects | prompt (with tools that make it easy: `traffic_filter`, `event_impact`, `get_evidence`) |
+| A session reads only its own client; the data view comes from the session, never from the model | code (`tools/base.py`, `data/store.py`), tested |
+| Another client's ID or name in any tool argument is refused | code (`permissions.py`), tested |
+| A session cannot be reused for another client (HTTP 403) | code (`session.py`), tested |
+| Generated SQL runs on an in-memory database holding only this client's rows; no files, ATTACH, PRAGMA, VACUUM, writes or extensions; time and size limits | code (`tools/sql_tool.py`), tested |
+| Typed or invented numbers in SQL are not evidence | code (scrambled-copy check), tested |
+| Figures must match cited evidence; labels from a fixed set; no empty or broken answers; a client message when one is asked for | code (`verify.py`, `agent.py`), tested |
+| A tracking edit is credited with at most the Ads-only share of a conversion drop | code computes the cap (`crosscheck_ads_vs_ga4`); prompt applies it |
+| Web results never support client findings; queries cannot contain client names, IDs or figures | code (`verify.py`, `tools/web.py`) |
+| Report drafts are written only to `reports/<session client>/` | code (`tools/report.py`) |
+| At most 9 LLM calls/min, bounded back-off, hard budget stop, at most 10 steps per turn | code (`llm.py`, `agent.py`) |
+| Label meanings, no unevidenced seasonality, separate paid and organic, reuse earlier evidence, "we recommend" in client messages | prompt (supported by tools such as `traffic_filter` and `get_evidence`) |
 
-**What I would build next.** Authenticated users mapped to allowed clients (today the request's `client_id` is
-trusted); a properly isolated Python sandbox (gVisor/Firecracker) if questions ever need more than SQL; statistical tests (daily variance / CIs)
-so "material" is quantified; real API connectors behind `DataStore`; an eval set of planted scenarios run nightly.
+**What I would build next.** Logins mapped to allowed clients (today the request's `client_id` is trusted);
+significance tests so "material" is quantified; real Google Ads and GA4 connectors behind `DataStore`; a nightly eval
+on planted scenarios.
 
-**What I would not trust it to do without a human.** Send anything to a client (drafts are marked for approval with
-a reviewer checklist); change bids, budgets or tracking; call a cause "supported" in a high-stakes setting without a
-person checking the before/after evidence; interpret web-search content, which is unverified.
+**What I would not trust it to do without a human.** Send anything to a client (drafts wait for a reviewer); change
+bids, budgets or tracking; label a high-stakes cause "supported" without a person checking the before/after evidence;
+rely on web results, which are unverified.
 
-**Known limits.** The scrambled-copy check stops typed numbers, but a deliberately crafted query (for example a typed number
-plus a tiny multiple of real data) can still pass it; the SQL is shown with the source so a reviewer can see it.
-`/clients` lists client names for the demo UI and would sit behind authentication in production.
+**Known limits.** A deliberately crafted query (a typed number plus a tiny multiple of real data) can pass the
+scrambled-copy check; the SQL is shown with every result so a reviewer can see it. `/clients` lists client names for
+the demo UI and would sit behind authentication in production.
