@@ -1,5 +1,11 @@
 .env
+sessions/
+reports/
+.state/
+fixtures/
 __pycache__/
+.pytest_cache/
 *.pyc
 .venv/
-fixtures/
+.venv-1/
+fixtures_synthetic/
