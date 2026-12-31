@@ -11,7 +11,7 @@ button{background:var(--accent);color:var(--sheet);border-color:var(--accent);cu
 main{overflow:auto;padding:20px 28px}.turn{max-width:860px;margin:0 auto 28px}.you{font-weight:600;margin-bottom:8px}
 .answer{background:var(--sheet);border:1px solid var(--rule);border-left:3px solid var(--accent);padding:14px 20px;border-radius:2px}
 .answer table{border-collapse:collapse;font-size:13px;margin:8px 0}.answer td,.answer th{border-bottom:1px solid var(--rule);padding:3px 8px;text-align:right}.answer td:first-child,.answer th:first-child{text-align:left}
-.answer blockquote{margin:8px 0;padding-left:12px;border-left:3px solid var(--rule)}.answer pre{background:var(--paper);padding:8px;overflow:auto;font-size:12px}
+.answer blockquote{margin:8px 0;padding-left:12px;border-left:3px solid var(--rule)}.answer pre{background:var(--paper);padding:8px;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-word}
 aside{border-left:1px solid var(--rule);background:var(--sheet);overflow:auto;padding:14px}aside h2{font-size:14px;margin:0 0 8px}
 .ev{font-size:13px;padding:4px 0;border-bottom:1px dotted var(--rule)}.ev.refused{color:var(--bad)}.ev.ok{color:var(--ok)}.ev.warn{color:var(--warn)}
 footer{grid-column:1;display:flex;gap:8px;padding:12px 28px;border-top:1px solid var(--rule);background:var(--sheet)}footer textarea{flex:1;min-height:44px}
@@ -33,6 +33,8 @@ while(i<L.length){let l=L[i];const t=l.trim();if(t.startsWith('```')){if(inCode)
 if(inCode){code+=l.replace(/^  /,'')+'\n';i++;continue}
 if(t.startsWith('|')){let rows=[];while(i<L.length&&L[i].trim().startsWith('|')){rows.push(L[i].trim());i++}h+='<table>'+rows.filter(r=>!/^\|[-:| ]+\|$/.test(r)).map((r,k)=>'<tr>'+r.slice(1,-1).split('|').map(c=>k?`<td>${inl(c.trim())}</td>`:`<th>${inl(c.trim())}</th>`).join('')+'</tr>').join('')+'</table>';continue}
 if(/^#{1,3} /.test(t))h+=`<h3>${inl(t.replace(/^#+ /,''))}</h3>`;else if(t.startsWith('> '))h+=`<blockquote>${inl(t.slice(2))}</blockquote>`;else if(/^(- |\d+\. )/.test(t))h+=`<div style="margin-left:${l.search(/\S/)*6}px">• ${inl(t.replace(/^(- |\d+\. )/,''))}</div>`;else if(t)h+=`<p>${inl(t)}</p>`;i++}return h}
+function fold(src){const i=src.search(/\n(\*\*Change in |Segment decomposition not|### Sources|### Verification)/);if(i<0)return md(src);
+const warn=src.includes('⚠')?' (some figures need checking)':'';return md(src.slice(0,i))+'<details><summary style="cursor:pointer;color:var(--accent)">Show tables, sources and checks'+warn+'</summary>'+md(src.slice(i))+'</details>'}
 function trail(cls,text){const d=document.createElement('div');d.className='ev '+cls;d.textContent=text;$('trail').append(d);d.scrollIntoView({block:'end'})}
 async function send(){const m=$('msg').value.trim();if(!m)return;$('msg').value='';const body={client_id:$('client').value,session_id:$('sid').value,message:m,stream_format:'ndjson'};
 if(running){trail('warn','↪ '+m);fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return}
@@ -43,6 +45,6 @@ const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
 for(;;){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let k;while((k=buf.indexOf('\n'))>=0){const line=buf.slice(0,k);buf=buf.slice(k+1);if(!line)continue;const e=JSON.parse(line);
 if(e.type==='status'||e.type==='thinking')trail('',e.message||e.text);else if(e.type==='tool_call')trail('','→ '+e.tool);else if(e.type==='tool_result')trail(e.refused?'refused':'ok',(e.refused?'Refused: ':'')+e.summary);
 else if(e.type==='verification')trail(e.ok?'ok':'warn',e.ok?`Verified ${e.figures_matched}/${e.figures_checked} figures`:`Verifier caught ${e.errors} issue(s); asking for a fix`);else if(e.type==='redirect')trail('warn','↪ '+e.message);
-else if(e.type==='answer')ans.innerHTML=md(e.markdown);else if(e.type==='error'){trail('refused',e.message)}}}running=false}
+else if(e.type==='answer')ans.innerHTML=fold(e.markdown);else if(e.type==='error'){trail('refused',e.message)}}}running=false}
 $('send').onclick=send;$('msg').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});
 </script></body></html>

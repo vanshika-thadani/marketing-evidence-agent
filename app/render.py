@@ -5,6 +5,7 @@ verbatim; the model only writes the prose around them (which is verified).
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .ledger import Evidence, Ledger
@@ -34,8 +35,9 @@ def _flag(text: str, issues: list[dict], location: str) -> str:
     for i in issues:
         if i.get("severity") == "error" and i.get("location") == location and i.get("figure"):
             fig = i["figure"]
-            if fig in text and f"{fig} ⚠️" not in text:
-                text = text.replace(fig, f"{fig} ⚠️*unverified*", 1)
+            pat = re.compile(r"(?<![\d.])" + re.escape(fig) + r"(?![\d])")
+            if f"{fig} ⚠️" not in text:
+                text = pat.sub(lambda m: m.group(0) + " ⚠️*unverified*", text, count=1)
     return text
 
 
@@ -151,6 +153,9 @@ def render_answer(ans: dict, ledger: Ledger, attempts: list[dict], session_id: s
     if comp:
         md.append(f"\n**Compared:** {comp.get('current_period', '?')} vs {comp.get('baseline_period', '?')}"
                   + (f" — {comp.get('scope_filters')}" if comp.get("scope_filters") else ""))
+    if ans.get("client_message"):
+        md.append("\n### What to tell the client")
+        md.append("> " + _flag(str(ans["client_message"]), issues, "client_message").replace("\n", "\n> "))
     findings = ans.get("findings") or []
     if findings:
         md.append("\n### Findings")
@@ -161,17 +166,10 @@ def render_answer(ans: dict, ledger: Ledger, attempts: list[dict], session_id: s
             ev = _flag(str(f.get("evidence_summary", "")), issues, f"finding {n}")
             md.append(f"{n}. {head}{claim} {_cites(f.get('evidence_ids') or [])}"
                       + (f"\n   *Evidence:* {ev}" if ev else ""))
-    for cid in ans.get("contribution_evidence_ids") or []:
-        ev = ledger.get(str(cid))
-        if ev is not None and ev.tool == "decompose_change":
-            md.append("\n" + decomposition_tables(ev))
     gaps = ans.get("gaps_and_assumptions") or []
     if gaps:
         md.append("\n### Gaps and assumptions")
         md += [f"- {_flag(str(g), issues, f'gaps_and_assumptions {j}')}" for j, g in enumerate(gaps, 1)]
-    if ans.get("client_message"):
-        md.append("\n### What to tell the client")
-        md.append("> " + _flag(str(ans["client_message"]), issues, "client_message").replace("\n", "\n> "))
     nxt = ans.get("recommended_next_steps") or []
     if nxt:
         md.append("\n### Recommended next steps")
@@ -181,6 +179,10 @@ def render_answer(ans: dict, ledger: Ledger, attempts: list[dict], session_id: s
         md.append("\n### Public context (web search — not client data)")
         for p in pub:
             md.append(f"- {p.get('note', '')} {_cites(p.get('evidence_ids') or [])}")
+    for cid in ans.get("contribution_evidence_ids") or []:
+        ev = ledger.get(str(cid))
+        if ev is not None and ev.tool == "decompose_change":
+            md.append("\n" + decomposition_tables(ev))
     ids = _cited_ids(ans)
     if ids:
         md.append("\n### Sources")
