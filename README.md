@@ -14,6 +14,10 @@ unzip fixtures.zip                                       # -> ./fixtures/<client
 python -m app.server                                     # http://localhost:8080
 ```
 
+On Windows (PowerShell): `python -m venv .venv; .venv\Scripts\Activate.ps1`, `copy .env.example .env`, and
+`Expand-Archive fixtures.zip -DestinationPath .`. The curl example below is for macOS/Linux shells; on Windows use
+the web UI or `python -m app.cli --client acme`.
+
 Open http://localhost:8080 for the chat UI, or use the CLI (`python -m app.cli --client acme`), or curl:
 
 ```bash
@@ -40,10 +44,12 @@ python -m pytest -q
 ```
 Covers: cross-client refusal in tools, sessions and generated SQL (file, ATTACH, PRAGMA and VACUUM attempts;
 invented numbers routed through a query); contributions summing to the total; verifier catching a wrong figure and the agent
-correcting it; follow-ups reusing evidence; mid-task redirects. A scripted LLM stands in for the model.
+correcting it; follow-ups reusing evidence; mid-task redirects; report drafts (saved, verified, client-scoped path);
+web search never receiving client names, IDs or figures, and never supporting client findings. A scripted LLM stands in for the model.
 
 ## Deliverables
 
+* Screen recording: _add link here_ (one full investigation + follow-up, and a refused cross-client request).
 * `transcripts/`: run `python scripts/record_runs.py` against the running server to record the three runs
   (real cause + follow-up + report draft; cannot determine; cross-client attempt). Full server-side transcripts
   with every tool call are in `sessions/<id>/transcript.md`, evidence records in `sessions/<id>/evidence/`.
