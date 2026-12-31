@@ -479,10 +479,23 @@ def crosscheck(ctx: ToolContext, cs, ce, bs, be, campaign_type=None) -> dict:
     ch = {}
     for k in per["current"]:
         ch[k + "_change_pct"] = A.r(A.pct_change(per["baseline"][k], per["current"][k]))
+    # Split the Ads conversion change (log terms, sums to 100): the part GA4 also sees vs the part only
+    # Ads reports. A tracking edit in Ads can explain at most the Ads-only part.
+    import math
+    a0, a1 = per["baseline"]["ads_conversions_all_campaigns"], per["current"]["ads_conversions_all_campaigns"]
+    g0, g1 = per["baseline"]["ga4_google_ads_key_events"], per["current"]["ga4_google_ads_key_events"]
+    split = None
+    if all(v and v > 0 for v in (a0, a1, g0, g1)) and abs(math.log(a1 / a0)) > 1e-9:
+        la, lg = math.log(a1 / a0), math.log(g1 / g0)
+        split = {"also_seen_in_ga4_pct": A.r(lg / la * 100), "ads_only_pct": A.r((la - lg) / la * 100),
+                 "method": "log split of the Ads conversion change: ln(Ads ratio) = ln(GA4 ratio) + ln(Ads/GA4 "
+                           "ratio); shares sum to 100",
+                 "reading": "an Ads-side tracking or counting edit can explain at most ads_only_pct of the Ads "
+                            "conversion change; the also_seen_in_ga4 part happened in GA4 too"}
     ads_ch = ch.get("ads_conversions_all_campaigns_change_pct")
     ga_ch = ch.get("ga4_google_ads_key_events_change_pct")
     gap = A.r(ads_ch - ga_ch) if ads_ch is not None and ga_ch is not None else None
-    out.update({"by_period": per, "changes": ch,
+    out.update({"by_period": per, "changes": ch, "ads_conversion_change_split": split,
                 "ads_vs_ga4_change_gap_pp": gap,
                 "agreement": None if gap is None else ("agree" if abs(gap) <= 15 else "disagree"),
                 "rule": "'disagree' when the % change in Ads conversions (all campaigns) and GA4 google/cpc "
@@ -590,6 +603,7 @@ def investigate_metric_change(ctx: ToolContext, metric: str, current_start=None,
                                            f"{hist['event_count']} events)"})
     xc = crosscheck(ctx, cs, ce, bs, be, campaign_type)
     pack["ads_vs_ga4"] = {k: xc[k] for k in ("evidence_id", "by_period", "changes", "ads_vs_ga4_change_gap_pp",
+                                             "ads_conversion_change_split",
                                              "agreement", "rule", "filters_applied", "caveats")}
     # data-quality flags (facts, not conclusions)
     flags = []
@@ -597,6 +611,11 @@ def investigate_metric_change(ctx: ToolContext, metric: str, current_start=None,
         flags.append(f"Ads and GA4 disagree on the conversion change (gap {xc['ads_vs_ga4_change_gap_pp']} pp, "
                      f"{xc['evidence_id']}).")
     cur_tracking = [e for e in hist["events"] if e["tracking_related"]]
+    sp = xc.get("ads_conversion_change_split")
+    if cur_tracking and sp:
+        flags.append(f"A tracking edit overlaps the change, but GA4 also shows {sp['also_seen_in_ga4_pct']}% of the "
+                     f"Ads conversion change; the edit can explain at most {sp['ads_only_pct']}% "
+                     f"({xc['evidence_id']}).")
     if cur_tracking:
         flags.append("Tracking-related change events in the window: " +
                      ", ".join(f"{e['change_event_id']} ({e['timestamp_utc']})" for e in cur_tracking) +
