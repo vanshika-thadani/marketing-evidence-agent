@@ -5,6 +5,7 @@ returns an `evidence_id` the answer must cite.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -256,7 +257,7 @@ def _ads_table(ctx, tool_name, dataset, rows, s, e, group_by, filters, params, l
       {"type": "object", "properties": {**DATES, **OPT_CUSTOMER,
        "campaigns": SCOPE["campaigns"],
        "categories": {"type": "array", "items": {"type": "string", "enum": [
-           "tracking", "bidding", "budget", "status", "keyword", "ad", "targeting", "other"]}}},
+           "tracking", "bidding", "budget", "status", "keyword", "ad", "landing_page", "targeting", "other"]}}},
        "required": ["start_date", "end_date"]})
 def ads_change_history(ctx: ToolContext, start_date: str, end_date: str, campaigns: list | None = None,
                        categories: list | None = None, customer_id: str | None = None) -> dict:
@@ -455,6 +456,7 @@ def crosscheck(ctx: ToolContext, cs, ce, bs, be, campaign_type=None) -> dict:
     out: dict[str, Any] = {"current_period": [cs, ce], "baseline_period": [bs, be]}
     camp = ctx.data.rows("ads_campaign_daily")
     per = {}
+    exact: dict[str, dict] = {}
     row_ids: dict[str, list] = {"ads_campaign_daily": [], "ga4_source_medium": []}
     for name, (s, e) in (("baseline", (bs, be)), ("current", (cs, ce))):
         all_rows = A.in_range(camp, s, e)
@@ -465,6 +467,14 @@ def crosscheck(ctx: ToolContext, cs, ce, bs, be, campaign_type=None) -> dict:
         tg, tn = A.totals(ga_paid, A.GA4_ADDITIVE), A.totals(ga_np, A.GA4_ADDITIVE)
         row_ids["ads_campaign_daily"] += [x.get("row_id") for x in all_rows]
         row_ids["ga4_source_medium"] += [x.get("row_id") for x in ga_paid + ga_np]
+        exact[name] = {
+            "ads_conversions_all_campaigns": ta["conversions"], "ads_clicks_all_campaigns": ta["clicks"],
+            **({f"ads_conversions_{campaign_type.lower()}_only": ts_["conversions"]} if campaign_type else {}),
+            "ga4_google_ads_sessions": tg["sessions"], "ga4_google_ads_key_events": tg["key_event_conversions"],
+            "ga4_google_ads_revenue": tg["revenue"], "ga4_non_paid_sessions": tn["sessions"],
+            "ga4_non_paid_key_events": tn["key_event_conversions"],
+            "ga4_key_events_per_ads_conversion": A.div(tg["key_event_conversions"], ta["conversions"]),
+        }
         per[name] = {
             "ads_conversions_all_campaigns": A.r(ta["conversions"]),
             "ads_clicks_all_campaigns": A.r(ta["clicks"]),
@@ -478,12 +488,12 @@ def crosscheck(ctx: ToolContext, cs, ce, bs, be, campaign_type=None) -> dict:
         }
     ch = {}
     for k in per["current"]:
-        ch[k + "_change_pct"] = A.r(A.pct_change(per["baseline"][k], per["current"][k]))
+        ch[k + "_change_pct"] = A.r(A.pct_change(exact["baseline"][k], exact["current"][k]))
     # Split the Ads conversion change (log terms, sums to 100): the part GA4 also sees vs the part only
     # Ads reports. A tracking edit in Ads can explain at most the Ads-only part.
     import math
-    a0, a1 = per["baseline"]["ads_conversions_all_campaigns"], per["current"]["ads_conversions_all_campaigns"]
-    g0, g1 = per["baseline"]["ga4_google_ads_key_events"], per["current"]["ga4_google_ads_key_events"]
+    a0, a1 = exact["baseline"]["ads_conversions_all_campaigns"], exact["current"]["ads_conversions_all_campaigns"]
+    g0, g1 = exact["baseline"]["ga4_google_ads_key_events"], exact["current"]["ga4_google_ads_key_events"]
     split = None
     if all(v and v > 0 for v in (a0, a1, g0, g1)) and abs(math.log(a1 / a0)) > 1e-9:
         la, lg = math.log(a1 / a0), math.log(g1 / g0)
@@ -670,10 +680,24 @@ def event_impact(ctx: ToolContext, change_event_id: str, metric: str = "cost_per
     if a0 > a1:
         raise ToolError("no data after the event day")
     target = {str(ev.get("campaign_id") or "").lower(), str(ev.get("campaign_name") or "").strip().lower()} - {""}
+    names = {str(r.get("campaign_name") or "").strip().lower() for r in camp} - {""}
+    ids = {str(r.get("campaign_id") or "").lower() for r in camp} - {""}
+    scope_note = "affected = the campaign named in the event; control = other campaigns of the same type"
+    if target and not (target & (names | ids)):
+        # the event names an ad, ad group or conversion action, not a campaign: look for one campaign whose
+        # distinctive word appears in that name (e.g. 'Generic RSA #1' -> 'Search - Generic')
+        label = " ".join(sorted(target))
+        hits = [n for n in names if (n.split(" - ")[-1] if " - " in n else n) and
+                re.search(r"(?<![a-z0-9])" + re.escape(n.split(" - ")[-1] if " - " in n else n) + r"(?![a-z0-9])", label)]
+        if len(hits) == 1:
+            target = {hits[0]}
+            scope_note = (f"the event names '{label}', not a campaign; affected campaign inferred as '{hits[0]}' from "
+                          "that name; control = other campaigns of the same type")
+        else:
+            target = set()
     if not target:
-        scope_note = "event is not tied to a campaign; affected = all campaigns, no control group"
-    else:
-        scope_note = "affected = the campaign named in the event; control = other campaigns of the same type"
+        scope_note = ("event is account-level or does not name a campaign (e.g. a conversion action); affected = all "
+                      "campaigns, no control group. Use crosscheck_ads_vs_ga4 for tracking edits")
     is_t = lambda r: (str(r.get("campaign_id", "")).lower() in target or  # noqa: E731
                       str(r.get("campaign_name", "")).strip().lower() in target) if target else True
     ctype = next((r.get("campaign_type") for r in camp if is_t(r) and r.get("campaign_type")), None)
@@ -687,7 +711,10 @@ def event_impact(ctx: ToolContext, change_event_id: str, metric: str = "cost_per
 
     res: dict[str, Any] = {"event": {k: v for k, v in view.items() if not k.startswith("_")},
                            "time_zone_note": view["_tz_note"], "scope": scope_note,
-                           "windows": {"before": [b0, b1], "event_day_excluded": day, "after": [a0, a1]}}
+                           "windows": {"before": [b0, b1], "event_day_excluded": day, "after": [a0, a1]},
+                           "windows_note": "These are windows around the event, not the calendar weeks, so figures "
+                                           "here differ from week-on-week figures for the same campaigns. Both are "
+                                           "correct for their own periods."}
     groups = {"affected": [r for r in camp if is_t(r)]}
     if target:
         groups["control"] = [r for r in camp if not is_t(r) and (ctype is None or r.get("campaign_type") == ctype)]
@@ -697,13 +724,14 @@ def event_impact(ctx: ToolContext, change_event_id: str, metric: str = "cost_per
         row_ids += [x.get("row_id") for x in rb + ra]
         tb, pb = stats(rb)
         ta, pa = stats(ra)
-        vb = pb.get(metric) if metric in pb else None
-        va = pa.get(metric) if metric in pa else None
+        # percentages come from exact totals, not from the rounded figures shown
+        xb, xa = {**tb, **A.ads_derived(tb)}, {**ta, **A.ads_derived(ta)}
+        vb, va = xb.get(metric), xa.get(metric)
         res[gname] = {"before": pb, "after": pa,
                       f"{metric}_change_pct": A.r(A.pct_change(vb, va)) if vb is not None and va is not None else None,
-                      "cpc_change_pct": A.r(A.pct_change(pb.get("cpc"), pa.get("cpc"))),
-                      "conversion_rate_change_pct": A.r(A.pct_change(pb.get("conversion_rate_pct"),
-                                                                     pa.get("conversion_rate_pct")))}
+                      "cpc_change_pct": A.r(A.pct_change(xb.get("cpc"), xa.get("cpc"))),
+                      "conversion_rate_change_pct": A.r(A.pct_change(xb.get("conversion_rate_pct"),
+                                                                     xa.get("conversion_rate_pct")))}
         if gname == "control":
             res[gname]["campaign_type"] = ctype
     if "control" in res and res["affected"].get(f"{metric}_change_pct") is not None and \

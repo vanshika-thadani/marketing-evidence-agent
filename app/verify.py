@@ -193,6 +193,16 @@ class Verifier:
         client = self.ids_of("client_data", "code", "meta")
         web = self.ids_of("public_web")
         known = set(self.ledger.entries)
+        if not str(ans.get("summary") or "").strip():
+            rep.error(location="summary", message="summary is empty: answer the question in 2-3 sentences")
+        for key in ("summary", "client_message"):
+            if re.search(r'<parameter name=|</?(?:summary|findings|client_message|gaps_and_assumptions|'
+                         r'recommended_next_steps|comparison|public_context|contribution_evidence_ids|parameter|'
+                         r'submit_answer|invoke)>', str(ans.get(key) or "")):
+                rep.error(location=key, message="tool-call markup inside the text; resend submit_answer with each "
+                                                "field as its own argument")
+        if ans.get("findings") is not None and not isinstance(ans.get("findings"), list):
+            rep.error(location="findings", message="findings must be a JSON array of objects")
         findings = ans.get("findings") or []
         if not isinstance(findings, list):
             rep.error(location="findings", message="findings must be a list")

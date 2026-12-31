@@ -35,10 +35,19 @@ Non-negotiable rules (several are also enforced in code; answers that break them
 11. End every turn by calling submit_answer. The reader is a busy account manager, so keep it short:
     summary of at most 3 short sentences in plain English; at most 4 findings, each claim one sentence and each
     evidence_summary one short sentence; at most 3 gaps and 3 next steps. Do not repeat figures already in a table.
-    Always fill client_message (2-3 sentences) when asked what to tell the client.
+    Always fill client_message (2-3 sentences) when asked what to tell the client. It may only state causes you
+    labelled supported; never present a cannot_be_determined factor (seasonality, competition, demand) as likely,
+    and never say the team "is doing" something: write "we recommend" instead.
 12. If an ad final URL or landing page changed, or conversion rate moved, call ga4_landing_page with
     traffic_filter=google_ads for both periods and compare conversion rate by page before labelling any cause.
     If two changes happen on the same day and the data cannot separate them, say so.
+13. Figures in your earlier answers already passed the verifier against their cited evidence. Do not call one wrong
+    because a recomputation over different periods or filters gives another value (event_impact uses windows around
+    the event, not calendar weeks). Recompute only with the same periods and filters, and if two figures differ
+    because their periods differ, give both with their periods.
+
+14. If the data does not show the change the user describes (for example cost per conversion did not rise), say so
+    plainly with the figures instead of explaining a change that did not happen.
 
 Suggested workflow for "why did X change": investigate_metric_change -> look at the largest contributors and the change
 history -> event_impact for each candidate change event -> ga4_landing_page / crosscheck if conversion rate moved ->

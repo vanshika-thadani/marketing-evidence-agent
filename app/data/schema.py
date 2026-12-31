@@ -4,7 +4,7 @@ The brief says evaluation data shares the layout and schema of fixtures.zip.
 To be robust to small naming differences (e.g. `campaign` vs `campaign_name`,
 `change_date_time` vs `timestamp`) each canonical field accepts a list of
 aliases. Unknown fields are kept unchanged, so they stay available to
-run_sql_query. Run `python scripts/check_schema.py` to see how a data directory maps.
+run_sql_query.
 """
 from __future__ import annotations
 

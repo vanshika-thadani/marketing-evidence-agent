@@ -16,9 +16,9 @@ python -m app.server                                     # http://localhost:8080
 
 On Windows (PowerShell): `python -m venv .venv; .venv\Scripts\Activate.ps1`, `copy .env.example .env`, and
 `Expand-Archive fixtures.zip -DestinationPath .`. The curl example below is for macOS/Linux shells; on Windows use
-the web UI or `python -m app.cli --client acme`.
+the web UI at http://localhost:8080.
 
-Open http://localhost:8080 for the chat UI, or use the CLI (`python -m app.cli --client acme`), or curl:
+Open http://localhost:8080 for the chat UI, or call the endpoint with curl:
 
 ```bash
 curl -N -X POST localhost:8080/chat -H 'Content-Type: application/json' \
@@ -31,28 +31,27 @@ Send another message to the same `session_id` while it is working and the agent 
 
 **Different data directory:** `FIXTURES_DIR=/path/to/data python -m app.server`. Clients are discovered from the
 sub-directories at request time; nothing about client IDs, dates or campaigns is hardcoded. "Last week" is derived
-from the data end date (last complete Monday–Sunday week). Run `python scripts/check_schema.py /path/to/data` to see
-how its fields map; field-name aliases live in `app/data/schema.py`.
-
-**No fixtures yet?** `python scripts/make_synthetic_fixtures.py fixtures` builds three practice clients in the same
-layout (acme: a real cause, globex: cannot be determined, initech: a conversion-tracking edit).
+from the data end date (last complete Monday–Sunday week).
+Field-name aliases live in `app/data/schema.py`.
 
 ## Tests (no LLM calls, no budget used)
+
+Unzip `fixtures.zip` first; the tests run on that data with a scripted stand-in for the model.
 
 ```bash
 python -m pytest -q
 ```
 Covers: cross-client refusal in tools, sessions and generated SQL (file, ATTACH, PRAGMA and VACUUM attempts;
-invented numbers routed through a query); contributions summing to the total; verifier catching a wrong figure and the agent
-correcting it; follow-ups reusing evidence; mid-task redirects; report drafts (saved, verified, client-scoped path);
-web search never receiving client names, IDs or figures, and never supporting client findings. A scripted LLM stands in for the model.
+invented numbers routed through a query); the verifier catching a wrong figure and the agent correcting it;
+follow-ups reusing evidence; mid-task redirects; repair of a broken tool call seen in a real run.
 
 ## Deliverables
 
 * Screen recording: _add link here_ (one full investigation + follow-up, and a refused cross-client request).
-* `transcripts/`: run `python scripts/record_runs.py` against the running server to record the three runs
-  (real cause + follow-up + report draft; cannot determine; cross-client attempt). Full server-side transcripts
-  with every tool call are in `sessions/<id>/transcript.md`, evidence records in `sessions/<id>/evidence/`.
+* `transcripts/`: three saved runs (real cause + follow-up + report draft; cannot determine; cross-client attempt).
+  Every chat in the UI is saved automatically to `sessions/<session_id>/transcript.md` (each tool call, refusal,
+  verifier result and the answer), with evidence records in `sessions/<session_id>/evidence/`. Copy a session's
+  transcript into `transcripts/` to keep it.
 * Report drafts: `reports/<client_id>/*.md` (+ `.evidence.json`).
 * Audit log of every tool call and refusal: `.state/audit.jsonl`. LLM spend: `.state/usage.json`.
 * Write-up: `WRITEUP.md`.

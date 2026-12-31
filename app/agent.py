@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any, Callable
 
 from . import analytics as A
@@ -31,6 +32,47 @@ def _evidence_ids(v: Any) -> list[str]:
         for x in v:
             out += _evidence_ids(x)
     return list(dict.fromkeys(out))
+
+
+_FIELD_TAG = re.compile(r'<parameter name="(\w+)">|<(\w+)>')
+_JUNK_TAG = re.compile(r'\s*</(?:\w+)>\s*$|\s*</?(?:parameter|invoke|submit_answer|function_calls)[^>]*>\s*$')
+
+
+def repair_args(args: dict) -> tuple[dict, bool]:
+    """Some models occasionally emit a tool call with the remaining arguments written as markup inside one
+    text field, either '...</summary> <parameter name="findings">[...]' or '...</summary> <findings>[...]</findings>'.
+    Split them back into real arguments."""
+    fixed = False
+    for key in list(args):
+        val = args[key]
+        if not isinstance(val, str):
+            continue
+        cut = [i for i in (val.find('<parameter name="'), val.find(f"</{key}>")) if i >= 0]
+        if not cut:
+            continue
+        head, rest = val[:min(cut)], val[min(cut):]
+        args[key] = head.strip()
+        marks = list(_FIELD_TAG.finditer(rest))
+        for n, m in enumerate(marks):
+            name = m.group(1) or m.group(2)
+            if name in ("parameter", "invoke", "submit_answer", "function_calls"):
+                continue
+            end = marks[n + 1].start() if n + 1 < len(marks) else len(rest)
+            raw = rest[m.end():end].strip()
+            for _ in range(3):
+                raw = _JUNK_TAG.sub("", raw).strip()
+            try:
+                parsed = json.loads(raw)
+            except json.JSONDecodeError:
+                parsed = raw
+            if args.get(name) in (None, "", [], {}):
+                args[name] = parsed
+        fixed = True
+    return args, fixed
+
+
+_ASKS_CLIENT = re.compile(r"\b(tell|say|explain|message|communicate|report)\b[^.?!]*\bclient\b|"
+                          r"\bclient\b[^.?!]*\b(tell|say|explain)\b", re.I)
 
 
 def _msg_dict(m: Any) -> dict:
@@ -105,6 +147,14 @@ class Agent:
             if md["content"].strip():
                 emit({"type": "thinking", "text": md["content"].strip()[:800]})
             calls = md.get("tool_calls") or []
+            if not calls and not md["content"].strip():
+                cut = getattr(resp.choices[0], "finish_reason", "") == "length"
+                emit({"type": "status", "message": "Empty reply from the model" + (" (length limit)" if cut else "")
+                      + "; asking for the answer again"})
+                session.messages.append({"role": "user", "content": "[system] Your last reply was empty"
+                                         + (" because it hit the length limit" if cut else "") +
+                                         ". Call submit_answer now with a short answer."})
+                continue
             if not calls:
                 rep = verifier.verify_text(md["content"])
                 if rep.ok or len(attempts) >= self.s.agent_max_revisions:
@@ -122,9 +172,24 @@ class Agent:
                 try:
                     args = json.loads(tc["function"]["arguments"] or "{}")
                 except json.JSONDecodeError:
-                    args = {}
+                    emit({"type": "status", "message": f"The {name} call was cut off; asking the model to resend it shorter"})
+                    session.messages.append({"role": "tool", "tool_call_id": tc["id"], "content": json.dumps({
+                        "error": "arguments were not valid JSON, probably cut off by the length limit. Resend this "
+                                 "call with shorter text (fewer, shorter findings)."})})
+                    continue
+                if isinstance(args, dict):
+                    args, repaired = repair_args(args)
+                    if repaired:
+                        emit({"type": "status", "message": f"Repaired a malformed {name} call from the model"})
                 if name == "submit_answer":
                     rep = verifier.verify_answer(args)
+                    if _ASKS_CLIENT.search(user_text) and not str(args.get("client_message") or "").strip():
+                        rep.error(location="client_message", message="the user asked what to tell the client: fill "
+                                  "client_message (2-3 sentences, supported causes only, 'we recommend')")
+                    causes = [f for f in (args.get("findings") or []) if isinstance(f, dict) and f.get("label")]
+                    if causes and not (args.get("gaps_and_assumptions") or []):
+                        rep.error(location="gaps_and_assumptions", message="list the gaps and assumptions (e.g. "
+                                  "overlapping changes, Ads vs GA4, short windows) behind the cause labels")
                     s = rep.summary()
                     attempts.append(s)
                     emit({"type": "verification", **s})

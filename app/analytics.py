@@ -370,7 +370,8 @@ def categorize_change(ev: dict) -> list[str]:
     fields = " ".join(map(str, ev.get("changed_fields") or [])).lower() if isinstance(
         ev.get("changed_fields"), list) else str(ev.get("changed_fields", "")).lower()
     desc = str(ev.get("description", "")).lower()
-    struct = f"{res} {fields} {desc}"
+    op = str(ev.get("operation", "")).lower()          # e.g. CPC_BID, BIDDING_STRATEGY, FINAL_URL
+    struct = f"{res} {fields} {desc} {op}"
     values = f"{ev.get('old_value', '')} {ev.get('new_value', '')}".lower()
     cats = []
     if any(w in res for w in TRACKING_RESOURCES) or any(w in struct for w in TRACKING_WORDS):
@@ -386,8 +387,10 @@ def categorize_change(ev: dict) -> list[str]:
     if "criterion" in res or "keyword" in struct or "negative" in struct:
         cats.append("keyword")
     if res in ("ad", "ad_group_ad", "asset", "ad_group_asset") or any(
-            w in fields for w in ("headline", "description", "final_url", "responsive_search_ad")):
+            w in struct for w in ("headline", "final_url", "responsive_search_ad", "ad_copy")):
         cats.append("ad")
+    if "final_url" in struct or "landing_page" in struct:
+        cats.append("landing_page")
     if any(w in struct for w in ("location", "geo_target", "audience", "ad_schedule", "language",
                                  "device_modifier", "bid_modifier")):
         cats.append("targeting")

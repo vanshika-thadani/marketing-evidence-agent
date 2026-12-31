@@ -77,7 +77,12 @@ def _execute(con: sqlite3.Connection, sql: str, timeout: float) -> tuple[list[st
         cols = [d[0] for d in cur.description or []]
         rows = cur.fetchmany(MAX_ROWS + 1)
     except (sqlite3.Error, sqlite3.Warning) as e:
-        raise ToolError(f"query rejected: {e}")
+        hint = ""
+        if "no such column" in str(e) or "no such table" in str(e):
+            schema = {t: [r[1] for r in con.execute(f"PRAGMA table_info({t})")] for t in TABLES} \
+                if con.set_authorizer(None) is None else {}
+            hint = " Available columns: " + "; ".join(f"{t}({', '.join(c)})" for t, c in schema.items())
+        raise ToolError(f"query rejected: {e}.{hint}")
     finally:
         con.close()
     return cols, rows, tables_read

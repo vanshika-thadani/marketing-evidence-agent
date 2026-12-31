@@ -41,7 +41,7 @@ def _flag(text: str, issues: list[dict], location: str) -> str:
     return text
 
 
-def decomposition_tables(ev: Evidence) -> str:
+def decomposition_tables(ev: Evidence, seen: set | None = None) -> str:
     res = ev.result
     out = []
     seg = res.get("segment_decomposition", {})
@@ -68,6 +68,11 @@ def decomposition_tables(ev: Evidence) -> str:
     elif seg:
         out.append(f"Segment decomposition not possible [{ev.id}]: {seg.get('reason')}\n")
     drv = res.get("driver_decomposition") or {}
+    key = (metric, str(res.get("current_period")), str(res.get("baseline_period")), str(res.get("filters_applied")))
+    if seen is not None:
+        if key in seen:
+            drv = {}
+        seen.add(key)
     if drv.get("decomposable"):
         out.append(f"**Driver split of {metric}** [{ev.id}]\n")
         out.append("| Driver | Baseline | Current | Driver change | Contribution | Share of change |")
@@ -179,10 +184,11 @@ def render_answer(ans: dict, ledger: Ledger, attempts: list[dict], session_id: s
         md.append("\n### Public context (web search — not client data)")
         for p in pub:
             md.append(f"- {p.get('note', '')} {_cites(p.get('evidence_ids') or [])}")
+    seen: set = set()
     for cid in ans.get("contribution_evidence_ids") or []:
         ev = ledger.get(str(cid))
         if ev is not None and ev.tool == "decompose_change":
-            md.append("\n" + decomposition_tables(ev))
+            md.append("\n" + decomposition_tables(ev, seen))
     ids = _cited_ids(ans)
     if ids:
         md.append("\n### Sources")

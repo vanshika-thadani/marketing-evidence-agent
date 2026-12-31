@@ -49,7 +49,7 @@ class Settings:
     llm_model: str = "claude-sonnet-5-5"
     llm_rpm: int = 9                 # provider limit is 10/min; keep one in reserve
     llm_budget_usd: float = 18.0     # hard stop below the 20 USD key budget
-    llm_max_tokens: int = 4096
+    llm_max_tokens: int = 8192
     price_in_per_m: float = 3.0      # fallback cost estimate if the proxy sends no cost header
     price_out_per_m: float = 15.0
 
@@ -76,7 +76,7 @@ def load_settings() -> Settings:
         llm_model=os.getenv("LLM_MODEL", "claude-sonnet-5-5"),
         llm_rpm=_i("LLM_RPM", 9),
         llm_budget_usd=_f("LLM_BUDGET_USD", 18.0),
-        llm_max_tokens=_i("LLM_MAX_TOKENS", 4096),
+        llm_max_tokens=_i("LLM_MAX_TOKENS", 8192),
         price_in_per_m=_f("LLM_PRICE_IN_PER_M", 3.0),
         price_out_per_m=_f("LLM_PRICE_OUT_PER_M", 15.0),
         agent_max_steps=_i("AGENT_MAX_STEPS", 10),
