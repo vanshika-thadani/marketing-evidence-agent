@@ -47,7 +47,7 @@ follow-ups reusing evidence; mid-task redirects; repair of a broken tool call se
 
 ## Deliverables
 
-* Screen recording: _add link here_ (one full investigation + follow-up, and a refused cross-client request).
+* Screen recording: https://drive.google.com/file/d/1f_svK_4ihvk0ZNp8tEMe1j11iR3PrDow/view?usp=sharing (one full investigation + follow-up, and a refused cross-client request).
 * `transcripts/`: three saved runs (real cause + follow-up + report draft; cannot determine; cross-client attempt).
   Every chat in the UI is saved automatically to `sessions/<session_id>/transcript.md` (each tool call, refusal,
   verifier result and the answer), with evidence records in `sessions/<session_id>/evidence/`. Copy a session's
